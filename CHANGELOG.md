@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+Released 30 November 2026.
+
+- README: new logo and light/dark banner; licence file copyright lines fixed. No code changes.
+
 ## 0.1.2
 
 Released 2026-11-24.
