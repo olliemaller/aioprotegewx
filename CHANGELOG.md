@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+Released 7 December 2026. Security update.
+
+- Needs aiohttp 3.12.14 or later and cryptography 44.0.1 or later: earlier releases have published CVEs.
+- Release workflow: the PyPI publish action is pinned to a commit, and the workflow token is read-only by default.
+
 ## 0.1.3
 
 Released 30 November 2026.
