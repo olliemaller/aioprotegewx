@@ -69,7 +69,7 @@ A controller whose session table filled with abandoned sessions has been seen to
 
 - **One session**, logged out by `close()`.
 - **Gentle reconnects.** A dropped session is re-established once. If the controller refuses straight away, logins pause for 30 s, doubling up to 10 minutes, and never exceed 6 in 10 minutes. Share one `LoginGuard` between clients for the same controller so restarts can't get round these limits.
-- **No operator lockouts.** A wrong password stops all login attempts after at most two tries (`auth_failed` stays set).
+- **No operator lockouts.** A password the controller rejects with a count (`FAIL:<n>`) stops all login attempts at once (`auth_failed` stays set). A bare `FAIL` with credentials that worked before may only be a full session table: the client backs off, tries once more an hour after a second one, and only a third in a row stops all attempts.
 
 ## Command line
 
