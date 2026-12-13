@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a reply that doesn't decrypt (for example after the controller restarts) is treated as an expired session, so the client logs in again once. Before, it kept the old session key and every request failed until the client was recreated.
+- Changed: after two bare `FAIL` login replies in a row with credentials that worked before, the client waits an hour and tries once more before latching an authentication failure. A session table still full after a controller restart no longer needs the password re-entered.
+- CI: actions are pinned by commit, checkouts don't keep the token, and Dependabot keeps the pins current.
+
 ## 0.1.4
 
 Released 7 December 2026. Security update.

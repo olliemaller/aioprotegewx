@@ -101,6 +101,9 @@ LOGIN_WINDOW = 600.0
 MAX_LOGINS_PER_WINDOW = 6
 BACKOFF_START = 30.0
 BACKOFF_MAX = 600.0
+# After a second bare FAIL in a row, wait this long and try once more before
+# treating it as a rejected password.
+SLOW_RETRY = 3600.0
 RETRY_DELAY = 0.5
 
 _EMPTY_REPLIES = {"", "FAIL", "<NO RESPONSE>", "REQUEST FAILED"}
@@ -171,6 +174,8 @@ class LoginGuard:
         self.backoff = 0.0
         self.backoff_until = 0.0
         self.bare_fails = 0
+        # The one slow retry after two bare FAILs has been used.
+        self.slow_retried = False
 
 
 class ProtegeClient:
@@ -358,6 +363,19 @@ class ProtegeClient:
                 self.guard.bare_fails += 1
                 self._start_backoff("the controller refused a new session")
                 raise ProtegeConnectionError("controller refused a new session")
+            elif self.guard.known_good and not self.guard.slow_retried:
+                # Probably a changed password, but a session table still full
+                # after a controller restart looks the same: wait an hour and
+                # try once more before asking for the password again.
+                self.guard.bare_fails += 1
+                self.guard.slow_retried = True
+                self.guard.backoff_until = time.monotonic() + SLOW_RETRY
+                _LOGGER.warning(
+                    "Protege WX at %s refused a new session again; trying once more in %d s",
+                    self.host,
+                    SLOW_RETRY,
+                )
+                raise ProtegeConnectionError("controller refused a new session again")
             else:
                 error = ProtegeAuthError(reply)
             self._auth_error = error
@@ -372,6 +390,7 @@ class ProtegeClient:
         self.protocol = protocol
         self.guard.known_good = True
         self.guard.bare_fails = 0
+        self.guard.slow_retried = False
         _LOGGER.debug("Logged in to %s as %s", self.host, self.username)
 
     def _has_session_cookie(self) -> bool:
@@ -419,7 +438,10 @@ class ProtegeClient:
             try:
                 text = crypto.decrypt(reply, self._key)
             except ValueError as err:
-                raise ProtegeError(f"undecryptable reply: {reply[:40]!r}") from err
+                # Not this session's key (the controller may have restarted):
+                # treated as an expired session, so query() logs in again.
+                self._key = None
+                raise ProtegeSessionError(f"undecryptable reply: {reply[:40]!r}") from err
             if text.strip().lower().startswith(_RETRY_REPLY):
                 continue
             return text

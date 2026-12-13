@@ -89,6 +89,7 @@ class FakeController:
         self.always_invalid = False
         self.bare_fail_logins = False
         self.retry_replies = 0
+        self.garbled_replies = 0  # replies that don't decrypt (e.g. after a restart)
         self.health_troubles: list[str] = []
         self.voltage_mv = 13566
         self.deny_events = False  # operator without event-log permission
@@ -181,6 +182,9 @@ class FakeController:
         if self.retry_replies:
             self.retry_replies -= 1
             return "Command failed (8)"
+        if self.garbled_replies:
+            self.garbled_replies -= 1
+            return "NOT-HEX"
         reply = self._command(plain, sessid)
         return crypto.encrypt(reply, key)
 

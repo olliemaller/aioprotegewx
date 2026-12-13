@@ -148,7 +148,9 @@ async def test_login_cap(server_factory, monkeypatch):
     assert controller.init_sessions == client_module.MAX_LOGINS_PER_WINDOW
 
 
-async def test_bare_fail_on_relogin_is_not_a_bad_password(server_factory):
+async def test_bare_fails_on_relogin_get_a_slow_retry(server_factory):
+    """A full session table after a controller restart gets one more try an
+    hour later before the password is treated as rejected."""
     controller = FakeController()
     host = await server_factory(controller)
     client, session = await _client(host)
@@ -156,13 +158,73 @@ async def test_bare_fail_on_relogin_is_not_a_bad_password(server_factory):
         await client.login()
         controller.drop_sessions = True
         controller.bare_fail_logins = True
-        with pytest.raises(ProtegeConnectionError):
+        with pytest.raises(ProtegeConnectionError):  # not a bad password yet
             await client.area_status()
         assert not client.auth_failed
         client.guard.backoff_until = 0
-        with pytest.raises(ProtegeAuthError):  # a second bare FAIL in a row
+        with pytest.raises(ProtegeConnectionError):  # second bare FAIL: wait an hour
+            await client.area_status()
+        assert not client.auth_failed
+        wait = client.guard.backoff_until - client_module.time.monotonic()
+        assert client_module.SLOW_RETRY - 5 < wait <= client_module.SLOW_RETRY
+        logins = controller.init_sessions
+        with pytest.raises(ProtegeConnectionError):  # still waiting: no login
+            await client.area_status()
+        assert controller.init_sessions == logins
+
+        client.guard.backoff_until = 0  # the hour is up, and it's still refused
+        with pytest.raises(ProtegeAuthError):
             await client.area_status()
         assert client.auth_failed
+    finally:
+        await session.close()
+
+
+async def test_slow_retry_that_logs_in_starts_afresh(server_factory):
+    controller = FakeController()
+    host = await server_factory(controller)
+    client, session = await _client(host)
+    try:
+        await client.login()
+        controller.drop_sessions = True
+        controller.bare_fail_logins = True
+        for _ in range(2):
+            client.guard.backoff_until = 0
+            with pytest.raises(ProtegeConnectionError):
+                await client.area_status()
+        controller.bare_fail_logins = False  # the session table has room again
+        client.guard.backoff_until = 0
+        assert 16 in await client.area_status()
+        assert client.guard.bare_fails == 0 and not client.guard.slow_retried
+    finally:
+        await client.close()
+        await session.close()
+
+
+async def test_undecryptable_reply_logs_in_again(server_factory):
+    controller = FakeController()
+    host = await server_factory(controller)
+    client, session = await _client(host)
+    try:
+        await client.login()
+        controller.garbled_replies = 1
+        assert 16 in await client.area_status()
+        assert controller.init_sessions == 2  # a fresh session, not a stuck one
+    finally:
+        await client.close()
+        await session.close()
+
+
+async def test_undecryptable_replies_after_a_fresh_login_back_off(server_factory):
+    controller = FakeController()
+    host = await server_factory(controller)
+    client, session = await _client(host)
+    try:
+        await client.login()
+        controller.garbled_replies = 2
+        with pytest.raises(ProtegeConnectionError):
+            await client.area_status()
+        assert client.guard.backoff_until > 0
     finally:
         await session.close()
 
