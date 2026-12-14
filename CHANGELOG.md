@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- New: HTTPS. Start the address with `https://` for a controller whose web interface is HTTPS-only. The certificate isn't checked by default, because controllers ship with a self-signed one; pass `verify_ssl=True` (or `--verify-ssl` on the command line) to check it. Plain HTTP works as before.
+- New: `ProtegeClient.url`, the controller's address with its scheme.
+
 ## 0.1.5
 
 - Fixed: a reply that doesn't decrypt (for example after the controller restarts) is treated as an expired session, so the client logs in again once. Before, it kept the old session key and every request failed until the client was recreated.

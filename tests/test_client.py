@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+import ssl
+
 import aiohttp
 from aiohttp.test_utils import TestServer
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 import pytest
 
 from aioprotegewx import (
@@ -61,6 +68,7 @@ async def test_auto_detects_protocol_and_reads_status(server_factory, protocol):
     try:
         await client.login()
         assert client.protocol == protocol
+        assert client.url == f"http://{host}"
         areas = await client.area_status()
         assert set(areas) == {0, 16}
         assert areas[0].flags == {"alarm_activated", "alarms_in_memory"}
@@ -283,6 +291,7 @@ async def test_controls_change_state(server_factory):
 
 def test_host_normalised():
     assert normalise_host(" http://192.168.1.10:7377/index.htm ") == "192.168.1.10:7377"
+    assert normalise_host("HTTPS://192.0.2.10/") == "192.0.2.10"
 
 
 def test_crypto_round_trip_and_known_hash():
@@ -346,3 +355,64 @@ def test_event_pages_sorted_by_time():
     reply = "&".join(f"Event{i}={line}&EventCodes{i}=1" for i, line in enumerate(REAL_LINES))
     times = [e.time for e in parse_event_reply(reply)]
     assert times == sorted(times)
+
+
+def _self_signed_context(tmp_path) -> ssl.SSLContext:
+    """A server TLS context with a fresh self-signed certificate, as controllers ship."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "protege-wx")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    cert_file, key_file = tmp_path / "cert.pem", tmp_path / "key.pem"
+    cert_file.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_file.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(cert_file, key_file)
+    return context
+
+
+@pytest.mark.parametrize("protocol", [PROTOCOL_POST, PROTOCOL_LEGACY])
+async def test_https_with_self_signed_certificate(tmp_path, protocol):
+    controller = FakeController(protocol=protocol)
+    server = TestServer(controller.app, host="127.0.0.1")
+    await server.start_server(ssl=_self_signed_context(tmp_path))
+    host = f"https://127.0.0.1:{server.port}/"
+    try:
+        client, session = await _client(host)
+        try:
+            assert client.host == f"127.0.0.1:{server.port}"
+            assert client.url == f"https://127.0.0.1:{server.port}"
+            await client.login()
+            assert client.protocol == protocol
+            assert (await client.area_status())[16].state == "disarmed"
+        finally:
+            await client.close()
+            await session.close()
+        assert controller.sessions == {}
+
+        # Checking the certificate is opt-in, and a self-signed one fails it.
+        client, session = await _client(host, verify_ssl=True)
+        try:
+            with pytest.raises(ProtegeConnectionError):
+                await client.login()
+            assert controller.sessions == {}
+        finally:
+            await client.close()
+            await session.close()
+    finally:
+        await server.close()
