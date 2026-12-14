@@ -33,7 +33,9 @@ def _print(value: Any) -> None:
 
 async def _run(args: argparse.Namespace) -> None:
     async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as session:
-        client = ProtegeClient(session, args.host, args.username, args.password)
+        client = ProtegeClient(
+            session, args.host, args.username, args.password, verify_ssl=args.verify_ssl
+        )
         try:
             await client.login()
             if args.command == "status":
@@ -65,8 +67,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         ("events", "read the newest page of the event log"),
     ):
         cmd = sub.add_parser(name, help=text)
-        cmd.add_argument("host", help="address and port, e.g. 192.168.1.10:7377")
+        cmd.add_argument(
+            "host", help="address and port, e.g. 192.168.1.10:7377 or https://192.0.2.10"
+        )
         cmd.add_argument("--username", required=True)
+        cmd.add_argument(
+            "--verify-ssl",
+            action="store_true",
+            help="check the HTTPS certificate (off by default: controllers ship a self-signed one)",
+        )
         cmd.add_argument(
             "--password",
             help="shows in your shell history and process list; "

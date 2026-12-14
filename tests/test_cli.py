@@ -15,7 +15,9 @@ from .test_client import server_factory  # noqa: F401
 
 async def test_status_and_events(server_factory, capsys) -> None:  # noqa: F811
     host = await server_factory(FakeController())
-    args = argparse.Namespace(host=host, username="Home Assistant", password="secret")
+    args = argparse.Namespace(
+        host=host, username="Home Assistant", password="secret", verify_ssl=False
+    )
     args.command = "status"
     await _run(args)
     status = json.loads(capsys.readouterr().out)

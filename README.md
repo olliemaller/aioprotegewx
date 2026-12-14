@@ -26,8 +26,9 @@ It powers the [ICT Protege WX integration for Home Assistant](https://github.com
 - Event log pages, parsed into what happened, to what, and who did it.
 - Health values (serial number, firmware, voltages) and health troubles.
 - Both web protocol versions, detected automatically: **2.3.x** (HTTP POST with a controller session cookie) and older (HTTP GET with a client session).
+- HTTP or HTTPS web interfaces, including the self-signed certificate controllers ship with.
 
-Python 3.12 or later. Plain HTTP only: controllers whose web interface is HTTPS-only need the Automation and Control route.
+Python 3.12 or later.
 
 ## Install
 
@@ -61,6 +62,8 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+For a web interface on HTTPS, start the address with `https://`, for example `"https://192.0.2.10"`. Controllers ship with a self-signed certificate, so the client doesn't check it unless you pass `verify_ssl=True` (do that if you've installed a certificate your computer trusts).
+
 The client logs in on first use and keeps one session. Unknown or unreadable states come back as `None` or `unknown_<code>`, never as a reassuring *disarmed*, *locked* or *closed*.
 
 ## Being gentle with the controller
@@ -78,6 +81,8 @@ A controller whose session table filled with abandoned sessions has been seen to
 aioprotegewx status 192.168.1.10:7377 --username homeassistant
 aioprotegewx events 192.168.1.10:7377 --username homeassistant
 ```
+
+For HTTPS, use `https://192.0.2.10` as the address; add `--verify-ssl` to check the certificate.
 
 The tool asks for the password. To run it unattended, set the `PROTEGE_PASSWORD` environment variable instead.
 

@@ -191,12 +191,18 @@ class ProtegeClient:
         protocol: str = PROTOCOL_AUTO,
         timeout: float = 10.0,
         guard: LoginGuard | None = None,
+        verify_ssl: bool = False,
     ) -> None:
         if protocol not in PROTOCOLS:
             raise ValueError(f"protocol must be one of {PROTOCOLS}")
         self._session = session
         self.host = normalise_host(host)
-        self._hostname = URL(f"http://{self.host}").host or self.host
+        scheme = "https" if host.strip().lower().startswith("https://") else "http"
+        # The controller's address with its scheme, e.g. for a link to its web interface.
+        self.url = f"{scheme}://{self.host}"
+        self._hostname = URL(self.url).host or self.host
+        # Controllers ship with a self-signed certificate, so checking it is opt-in.
+        self._verify_ssl = verify_ssl
         self.username = username.strip()
         self._password_sha1 = crypto.sha1_hex(password)
         self.protocol = protocol
@@ -221,7 +227,7 @@ class ProtegeClient:
     async def _send(self, body: str, protocol: str) -> str:
         if self._session.closed:
             raise ProtegeConnectionError("client session is closed")
-        url = f"http://{self.host}/{ENDPOINT}"
+        url = f"{self.url}/{ENDPOINT}"
         headers = {"Accept": "text/plain, */*"}
         try:
             if protocol == PROTOCOL_LEGACY:
@@ -231,6 +237,7 @@ class ProtegeClient:
                     URL(f"{url}?{body}", encoded=True),
                     headers=headers,
                     timeout=self._timeout,
+                    ssl=self._verify_ssl,
                 )
             else:
                 headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
@@ -240,6 +247,7 @@ class ProtegeClient:
                     data=body.encode("latin-1"),
                     headers=headers,
                     timeout=self._timeout,
+                    ssl=self._verify_ssl,
                 )
             async with request as response:
                 if response.status >= 400:
