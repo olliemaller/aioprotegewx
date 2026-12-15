@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- New: `disarm_all(area)` disarms an area and its 24-hour part; `set_24_hour(area, armed)` arms or disarms only the 24-hour part.
+- New: `lockdown_door(door, mode)` puts a door in lockdown (`entry`, `exit`, `both` or `full`) or clears it (`clear`), and `reset_door_duress(door)` resets a door duress alarm. These are the controller's own door commands, so a lockdown shows on its keypads and in its event log.
+
 ## 0.1.6
 
 - New: HTTPS. Start the address with `https://` for a controller whose web interface is HTTPS-only. The certificate isn't checked by default, because controllers ship with a self-signed one; pass `verify_ssl=True` (or `--verify-ssl` on the command line) to check it. Plain HTTP works as before.
