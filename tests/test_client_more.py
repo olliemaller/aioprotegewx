@@ -111,3 +111,25 @@ async def test_walk_test_and_silence(server_factory) -> None:  # noqa: F811
     finally:
         await client.close()
         await session.close()
+
+
+async def test_24_hour_disarm_all_lockdown_and_duress(server_factory) -> None:  # noqa: F811
+    controller = FakeController()
+    host = await server_factory(controller)
+    client, session = await _client(host)
+    try:
+        await client.login()
+        await client.set_24_hour(16, True)
+        await client.set_24_hour(16, False)
+        await client.disarm_all(16)
+        for mode in ("entry", "exit", "both", "full", "clear"):
+            await client.lockdown_door(0, mode)
+        await client.reset_door_duress(0)
+        with pytest.raises(ValueError):
+            await client.lockdown_door(0, "sideways")
+        sent = [c.split("Command=")[1].split("&")[0] for c in controller.state.commands]
+        assert sent == ["11", "1", "2", "3", "4", "5", "9", "6", "11"]
+        assert "GXT_DOORS_TBL" in controller.state.commands[-1]
+    finally:
+        await client.close()
+        await session.close()

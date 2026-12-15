@@ -70,6 +70,8 @@ TBL_OUTPUTS = "GXT_PGMS_TBL"
 # Control verbs (Command&Type=Control&SubType=<table>&RecId=<id>&Command=<n>),
 # as used by the controller's own web interface.
 AREA_DISARM = 0
+AREA_DISARM_24H = 1
+AREA_DISARM_ALL = 2
 AREA_ARM_AWAY = 3
 AREA_ARM_FORCE = 4
 AREA_ARM_INSTANT = 5
@@ -78,9 +80,14 @@ AREA_WALK_TEST_ON = 7
 AREA_WALK_TEST_OFF = 8
 AREA_SILENCE = 9
 AREA_ARM_STAY = 10
+AREA_ARM_24H = 11
 DOOR_LOCK = 0
 DOOR_UNLOCK = 1
 DOOR_UNLOCK_LATCHED = 2
+DOOR_LOCKDOWN_CLEAR = 6
+DOOR_RESET_DURESS = 11
+# Lockdown modes (DLL API manual p44): who may still pass the door.
+DOOR_LOCKDOWN = {"entry": 3, "exit": 4, "both": 5, "full": 9}
 INPUT_UNBYPASS = 0
 INPUT_BYPASS = 1
 INPUT_BYPASS_PERMANENT = 2
@@ -564,6 +571,14 @@ class ProtegeClient:
     async def disarm_area(self, area_id: int) -> None:
         await self.control(TBL_AREAS, area_id, AREA_DISARM)
 
+    async def disarm_all(self, area_id: int) -> None:
+        """Disarm the area and its 24-hour part."""
+        await self.control(TBL_AREAS, area_id, AREA_DISARM_ALL)
+
+    async def set_24_hour(self, area_id: int, armed: bool) -> None:
+        """Arm or disarm only the area's 24-hour part."""
+        await self.control(TBL_AREAS, area_id, AREA_ARM_24H if armed else AREA_DISARM_24H)
+
     async def walk_test(self, area_id: int, on: bool) -> None:
         """Start or end a walk test (zones chime instead of alarming)."""
         await self.control(TBL_AREAS, area_id, AREA_WALK_TEST_ON if on else AREA_WALK_TEST_OFF)
@@ -576,6 +591,21 @@ class ProtegeClient:
 
     async def unlock_door(self, door_id: int, *, latched: bool = False) -> None:
         await self.control(TBL_DOORS, door_id, DOOR_UNLOCK_LATCHED if latched else DOOR_UNLOCK)
+
+    async def lockdown_door(self, door_id: int, mode: str) -> None:
+        """Put a door in lockdown (``entry``, ``exit``, ``both`` may still
+        pass with access, ``full`` no one) or ``clear`` it."""
+        if mode == "clear":
+            await self.control(TBL_DOORS, door_id, DOOR_LOCKDOWN_CLEAR)
+            return
+        try:
+            command = DOOR_LOCKDOWN[mode]
+        except KeyError as err:
+            raise ValueError(f"unknown lockdown mode {mode!r}") from err
+        await self.control(TBL_DOORS, door_id, command)
+
+    async def reset_door_duress(self, door_id: int) -> None:
+        await self.control(TBL_DOORS, door_id, DOOR_RESET_DURESS)
 
     async def set_bypass(self, input_id: int, mode: str) -> None:
         try:

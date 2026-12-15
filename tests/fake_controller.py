@@ -254,6 +254,8 @@ class FakeController:
             if cmd == 9:
                 self.state.areas[rec][2] &= ~(1 << 1)
                 return "OK"
+            if cmd in (1, 2, 11):
+                return "OK"
             if cmd in (7, 8):
                 self.log(
                     f"Area {area} Walk Test {'Started' if cmd == 7 else 'Ended'} By Home Assistant"
