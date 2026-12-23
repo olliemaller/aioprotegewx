@@ -160,8 +160,11 @@ def parse_kv(text: str) -> dict[str, str]:
 
 
 def _numeric(text: str) -> bool:
-    text = text.strip()
-    return bool(text) and text.lstrip("-").isdigit()
+    try:
+        int(text)
+    except ValueError:
+        return False
+    return True
 
 
 async def _send_once(
@@ -381,7 +384,7 @@ class ProtegeClient:
             await self._close_plain(protocol)
             _, _, tail = reply.partition(":")
             tail = tail.strip()
-            if tail.isdigit():
+            if tail.isdecimal():
                 # "FAIL:<n>" is the controller's verdict on the credentials.
                 error = ProtegeAuthError(reply, int(tail) or None)
             elif self.guard.known_good and self.guard.bare_fails == 0:
@@ -515,7 +518,7 @@ class ProtegeClient:
             return {}
         out: dict[int, str] = {}
         for key, value in parse_kv(reply).items():
-            if key.strip().lstrip("-").isdigit():
+            if _numeric(key):
                 out[int(key)] = value
         return out
 
