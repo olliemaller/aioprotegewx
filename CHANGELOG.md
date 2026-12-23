@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Security: a command (unlock, lock, disarm, arm, bypass, output...) is no longer sent a second time when it may already have run: after a reply that doesn't decrypt or, with the older GET protocol, a connection that drops part-way. It raises `ProtegeConnectionError` instead, so check the status before trying again. A command is still sent again after a login when the controller clearly turned the session away, and reads are repeated as before.
+- Changed: an empty, `<no response>` or garbled reply to a command raises `ProtegeConnectionError` (it may have run). `ProtegeCommandError` now always means the controller refused it.
+
 ## 0.1.7
 
 - New: `disarm_all(area)` disarms an area and its 24-hour part; `set_24_hour(area, armed)` arms or disarms only the 24-hour part.

@@ -90,6 +90,7 @@ class FakeController:
         self.bare_fail_logins = False
         self.retry_replies = 0
         self.garbled_replies = 0  # replies that don't decrypt (e.g. after a restart)
+        self.drop_after_command = False  # run the next command, then hang up
         self.health_troubles: list[str] = []
         self.voltage_mv = 13566
         self.deny_events = False  # operator without event-log permission
@@ -124,7 +125,11 @@ class FakeController:
                 return web.Response(status=405)
             body = request.query_string
         response = web.Response(text="")
-        response.text = self._dispatch(body, request.cookies.get("SESSID"), response)
+        try:
+            response.text = self._dispatch(body, request.cookies.get("SESSID"), response)
+        except ConnectionResetError:
+            assert request.transport is not None
+            request.transport.close()
         return response
 
     def _dispatch(self, body: str, sessid: str | None, response: web.Response) -> str:
@@ -182,10 +187,13 @@ class FakeController:
         if self.retry_replies:
             self.retry_replies -= 1
             return "Command failed (8)"
+        reply = self._command(plain, sessid)
         if self.garbled_replies:
             self.garbled_replies -= 1
             return "NOT-HEX"
-        reply = self._command(plain, sessid)
+        if self.drop_after_command and plain.startswith("Command&Type=Control"):
+            self.drop_after_command = False
+            raise ConnectionResetError
         return crypto.encrypt(reply, key)
 
     # ── commands ───────────────────────────────────────────────────────────
