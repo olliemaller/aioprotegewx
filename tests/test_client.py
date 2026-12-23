@@ -291,6 +291,38 @@ async def test_only_a_clear_refusal_is_a_command_error(server_factory, monkeypat
         await session.close()
 
 
+@pytest.mark.parametrize("step", ["InitSession", "CheckPassword"])
+@pytest.mark.parametrize("reply", ["--5", "\u00b2"])
+async def test_login_reply_that_is_not_a_number(server_factory, monkeypatch, step, reply):
+    controller = FakeController()
+    dispatch = controller._dispatch
+    monkeypatch.setattr(
+        controller,
+        "_dispatch",
+        lambda body, *rest: reply if f"SubType={step}" in body else dispatch(body, *rest),
+    )
+    host = await server_factory(controller)
+    client, session = await _client(host)
+    try:
+        with pytest.raises(ProtegeConnectionError):
+            await client.login()
+    finally:
+        await client.close()
+        await session.close()
+
+
+async def test_records_skip_ids_that_are_not_numbers(server_factory, monkeypatch):
+    controller = FakeController()
+    monkeypatch.setattr(controller, "_command", lambda *_: "0=Front Door&--5=x&\u00b2=y")
+    host = await server_factory(controller)
+    client, session = await _client(host)
+    try:
+        assert await client.list_records("GXT_DOORS_TBL") == {0: "Front Door"}
+    finally:
+        await client.close()
+        await session.close()
+
+
 async def test_command_failed_8_is_retried(server_factory):
     controller = FakeController()
     host = await server_factory(controller)

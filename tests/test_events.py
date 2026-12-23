@@ -128,7 +128,7 @@ def test_reply_is_sorted_and_skips_junk() -> None:
     reply = (
         "Event0=20/11/2026 15:00:02 Second&"
         "Event1=20/11/2026 15:00:01 First&"
-        "Event2=&EventCodes0=1,2&junk&Eventx=nope&"
+        "Event2=&EventCodes0=1,2&junk&Eventx=nope&Event\u00b2=nope&"
         "Event3=No time"
     )
     texts = [event.text for event in parse_event_reply(reply)]

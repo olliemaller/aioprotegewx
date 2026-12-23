@@ -143,7 +143,7 @@ def parse_event_reply(reply: str) -> list[ProtegeEvent]:
         if "=" not in part:
             continue
         key, value = part.split("=", 1)
-        if key.startswith("Event") and key[5:].isdigit() and value.strip():
+        if key.startswith("Event") and key[5:].isdecimal() and value.strip():
             items.append((int(key[5:]), parse_line(value)))
     return sort_events(event for _, event in items)
 
