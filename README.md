@@ -72,6 +72,7 @@ A controller whose session table filled with abandoned sessions has been seen to
 
 - **One session**, logged out by `close()`.
 - **Recovers after a controller restart.** A reply that doesn't decrypt means the controller has forgotten the session key (it usually restarted), so the client treats it as an expired session and logs in again once, instead of failing every request until it's recreated.
+- **Commands aren't repeated.** If a command's reply is lost or doesn't decrypt, it may already have run, so it isn't sent again: `ProtegeConnectionError` is raised. Check the status before trying again. `ProtegeCommandError` means the controller refused it.
 - **Gentle reconnects.** A dropped session is re-established once. If the controller refuses straight away, logins pause for 30 s, doubling up to 10 minutes, and never exceed 6 in 10 minutes. Share one `LoginGuard` between clients for the same controller so restarts can't get round these limits.
 - **No operator lockouts.** A password the controller rejects with a count (`FAIL:<n>`) stops all login attempts at once (`auth_failed` stays set). A bare `FAIL` with credentials that worked before may only be a full session table: the client backs off, tries once more an hour after a second one, and only a third in a row stops all attempts. That slow retry means a session table still full after a controller restart doesn't make you enter the password again.
 

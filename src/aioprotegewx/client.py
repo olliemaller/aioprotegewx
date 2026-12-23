@@ -24,7 +24,9 @@ answering and reboot, and failed logins count towards an operator lockout. So:
 * at most ``MAX_LOGINS_PER_WINDOW`` logins happen per ``LOGIN_WINDOW``;
 * a rejected password latches: no further login is attempted until a new
   client is created (the integration reloads after re-authentication);
-* half-open sessions are closed, and nothing logs in after ``close()``.
+* half-open sessions are closed, and nothing logs in after ``close()``;
+* a command (unlock, disarm...) is never sent again once it may have run. Only
+  one the controller clearly turned away is; reads are always safe to repeat.
 """
 
 from __future__ import annotations
@@ -115,6 +117,7 @@ RETRY_DELAY = 0.5
 
 _EMPTY_REPLIES = {"", "FAIL", "<NO RESPONSE>", "REQUEST FAILED"}
 _RETRY_REPLY = "command failed (8)"
+_READ = "Request&"  # every read starts with this; anything else changes something
 
 
 class ProtegeError(Exception):
@@ -123,7 +126,7 @@ class ProtegeError(Exception):
 
 class ProtegeConnectionError(ProtegeError):
     """The controller could not be reached, answered with an HTTP error, or the
-    client is backing off to protect it."""
+    client is backing off to protect it. A command that raises this may have run."""
 
 
 class ProtegeAuthError(ProtegeError):
@@ -159,6 +162,17 @@ def parse_kv(text: str) -> dict[str, str]:
 def _numeric(text: str) -> bool:
     text = text.strip()
     return bool(text) and text.lstrip("-").isdigit()
+
+
+async def _send_once(
+    request: aiohttp.ClientRequest, handler: aiohttp.ClientHandlerType
+) -> aiohttp.ClientResponse:
+    """Middleware for a command sent by GET (legacy protocol): aiohttp repeats a
+    GET whose connection drops, but the controller may have run it already."""
+    try:
+        return await handler(request)
+    except aiohttp.ClientConnectionError as err:
+        raise ProtegeConnectionError(f"connection lost: {err}; the command may have run") from err
 
 
 def normalise_host(host: str) -> str:
@@ -231,7 +245,7 @@ class ProtegeClient:
 
     # ── transport ──────────────────────────────────────────────────────────
 
-    async def _send(self, body: str, protocol: str) -> str:
+    async def _send(self, body: str, protocol: str, *, repeatable: bool = True) -> str:
         if self._session.closed:
             raise ProtegeConnectionError("client session is closed")
         url = f"{self.url}/{ENDPOINT}"
@@ -245,6 +259,7 @@ class ProtegeClient:
                     headers=headers,
                     timeout=self._timeout,
                     ssl=self._verify_ssl,
+                    middlewares=None if repeatable else (_send_once,),
                 )
             else:
                 headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
@@ -439,10 +454,11 @@ class ProtegeClient:
             wire = (self._sessid or "") + crypto.encrypt(payload + "&Sequence=", self._key)
         else:
             wire = crypto.encrypt(payload, self._key)
+        read = payload.startswith(_READ)
         for attempt in range(3):
             if attempt:
                 await asyncio.sleep(RETRY_DELAY)
-            reply = await self._send(wire, self.protocol)
+            reply = await self._send(wire, self.protocol, repeatable=read)
             if reply.startswith("<invalid session>"):
                 self._key = None
                 raise ProtegeSessionError(reply)
@@ -454,8 +470,13 @@ class ProtegeClient:
                 text = crypto.decrypt(reply, self._key)
             except ValueError as err:
                 # Not this session's key (the controller may have restarted):
-                # treated as an expired session, so query() logs in again.
+                # treated as an expired session, so the next query() logs in
+                # again. A command isn't repeated: it may have run.
                 self._key = None
+                if not read:
+                    raise ProtegeConnectionError(
+                        "the controller's reply couldn't be read; the command may have run"
+                    ) from err
                 raise ProtegeSessionError(f"undecryptable reply: {reply[:40]!r}") from err
             if text.strip().lower().startswith(_RETRY_REPLY):
                 continue
@@ -465,7 +486,8 @@ class ProtegeClient:
     async def query(self, payload: str) -> str:
         """Send an encrypted payload and return the decrypted reply.
 
-        Logs in when needed and re-logs in once if the session was dropped. A
+        Logs in when needed and re-logs in once if the session was dropped (a
+        command is sent again only if the controller turned the session away). A
         session rejected straight after a fresh login triggers a back-off.
         """
         async with self._lock:
@@ -553,12 +575,18 @@ class ProtegeClient:
     async def control(
         self, table: str, rec_id: int, command: int, data1: int | None = None
     ) -> None:
-        """Send a control verb; raise ProtegeCommandError unless the reply is OK."""
+        """Send a control verb. Raises ProtegeCommandError when the controller
+        refused it, ProtegeConnectionError when it may or may not have run."""
         payload = f"Command&Type=Control&SubType={table}&RecId={rec_id}&Command={command}"
         if data1 is not None:
             payload += f"&Data1={data1}"
-        reply = await self.query(payload)
-        if reply.strip() != "OK":
+        reply = (await self.query(payload)).strip()
+        # A reply decrypted with the wrong key comes out as gibberish.
+        if reply.upper() in _EMPTY_REPLIES - {"FAIL"} or not (
+            reply.isascii() and reply.isprintable()
+        ):
+            raise ProtegeConnectionError(f"no clear reply ({reply!r}); the command may have run")
+        if reply != "OK":
             raise ProtegeCommandError(f"{table} {rec_id} command {command} refused: {reply!r}")
 
     async def arm_area(self, area_id: int, mode: str = "away", *, force: bool = False) -> None:

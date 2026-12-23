@@ -18,6 +18,7 @@ from aioprotegewx import (
     PROTOCOL_POST,
     ProtegeAuthError,
     ProtegeClient,
+    ProtegeCommandError,
     ProtegeConnectionError,
     crypto,
     normalise_host,
@@ -234,6 +235,59 @@ async def test_undecryptable_replies_after_a_fresh_login_back_off(server_factory
             await client.area_status()
         assert client.guard.backoff_until > 0
     finally:
+        await session.close()
+
+
+@pytest.mark.parametrize("protocol", ["post", "legacy"])
+async def test_a_command_that_may_have_run_is_not_sent_again(server_factory, protocol):
+    controller = FakeController(protocol=protocol)
+    host = await server_factory(controller)
+    client, session = await _client(host)
+    try:
+        await client.login()
+        # The controller unlocks the door, but its reply can't be read.
+        controller.garbled_replies = 1
+        with pytest.raises(ProtegeConnectionError, match="may have run"):
+            await client.unlock_door(0)
+        assert len(controller.state.commands) == 1
+        assert (await client.door_status())[0].is_locked is False  # logs in again for the read
+
+        # It disarms the area, then the connection drops.
+        controller.drop_after_command = True
+        with pytest.raises(ProtegeConnectionError):
+            await client.disarm_area(16)
+        assert len(controller.state.commands) == 2
+
+        # A session it clearly turned away: nothing ran, so log in and send it again.
+        controller.drop_sessions = True
+        await client.lock_door(0)
+        assert len(controller.state.commands) == 3
+    finally:
+        await client.close()
+        await session.close()
+
+
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        ("", ProtegeConnectionError),
+        ("<no response>", ProtegeConnectionError),
+        ("k\ufffd\x07~", ProtegeConnectionError),
+        ("FAIL", ProtegeCommandError),
+    ],
+)
+async def test_only_a_clear_refusal_is_a_command_error(server_factory, monkeypatch, reply, error):
+    controller = FakeController()
+    host = await server_factory(controller)
+    client, session = await _client(host)
+    try:
+        await client.login()
+        monkeypatch.setattr(controller, "_control", lambda *_: reply)
+        with pytest.raises(error):
+            await client.unlock_door(0)
+        assert len(controller.state.commands) == 1
+    finally:
+        await client.close()
         await session.close()
 
 
