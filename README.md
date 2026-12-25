@@ -19,8 +19,8 @@ ICT's official integration route, the Automation and Control service, needs a pa
 
 It powers the [ICT Protege WX integration for Home Assistant](https://github.com/olliemaller/ha-protege-wx).
 
-- Areas: status, arm (away, stay, instant, force), disarm, silence, walk test.
-- Doors: lock state and position, lock, unlock (timed or latched).
+- Areas: status, arm (away, stay, instant, force), disarm (with or without the 24-hour part), 24-hour part on and off, silence, walk test.
+- Doors: lock state and position, lock, unlock (timed or latched), the controller's own lockdown, duress reset.
 - Inputs and trouble inputs: open, closed, tamper, short, bypass (temporary or permanent).
 - Outputs: on, off, timed.
 - Event log pages, parsed into what happened, to what, and who did it.
